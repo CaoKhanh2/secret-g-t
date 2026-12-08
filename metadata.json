@@ -1,0 +1,6 @@
+{
+  "name": "Bốc Thăm Tặng Quà Bí Mật",
+  "description": "Ứng dụng tổ chức bốc thăm tặng quà bí mật (Secret Santa) công bằng toán học, bảo mật tuyệt đối danh tính người tặng, đồng bộ giờ server và hỗ trợ trình chiếu màn hình lớn.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
