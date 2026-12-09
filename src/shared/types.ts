@@ -28,6 +28,7 @@ export interface ParticipantRecord {
   drawnAt: string | null;      // Server ISO timestamp
   userAgent: string | null;
   alias?: string | null;       // Optional anonymous nickname chosen by giver
+  lockedDeviceToken?: string | null; // Binds 1 participant <-> 1 device after drawing
 }
 
 export type AuditAction =
@@ -45,6 +46,7 @@ export type AuditAction =
   | 'FORCE_CLOSE'
   | 'AUTO_CLOSE'
   | 'REVEAL_NOW'
+  | 'RESHUFFLE_PAIRINGS'
   | 'RESET_ALL'
   | 'DEMO_INITIALIZED';
 
@@ -79,6 +81,7 @@ export interface DrawVerifyResponse {
   participantName: string;
   employeeId: string;
   alias?: string | null;
+  aliasSuggestions?: string[];
   alreadyDrawn: boolean;
   drawnAt: string | null;
   canDrawNow: boolean;
@@ -130,7 +133,11 @@ export interface AdminParticipantOverview {
   code: string;
   drawn: boolean;
   drawnAt: string | null;
-  // Intentionally NO receiverId, receiverName, or giftNumber here!
+  alias?: string | null;
+  receiverName: string;
+  receiverEmployeeId: string;
+  giftNumber: number;
+  giftNumberFormatted: string;
 }
 
 export interface AdminFullPairingRow {

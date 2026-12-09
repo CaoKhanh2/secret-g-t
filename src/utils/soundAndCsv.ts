@@ -2,12 +2,31 @@
  * Synthesizes festive Web Audio API chimes for gift box opening and card reveal
  * without requiring external MP3 assets.
  */
-export function playFestiveChime(type: 'drumroll' | 'reveal' | 'tick'): void {
+export function playFestiveChime(type: 'drumroll' | 'reveal' | 'tick' | 'door'): void {
   try {
     const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
     if (!AudioCtx) return;
     const ctx = new AudioCtx();
     const now = ctx.currentTime;
+
+    if (type === 'door') {
+      // Warm magical harp sweep as Christmas chalet doors open
+      const notes = [293.66, 369.99, 440, 587.33, 739.99, 880];
+      notes.forEach((freq, idx) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sine';
+        const startAt = now + 0.18 + idx * 0.09;
+        osc.frequency.setValueAtTime(freq, startAt);
+        gain.gain.setValueAtTime(0.075, startAt);
+        gain.gain.exponentialRampToValueAtTime(0.001, startAt + 0.75);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(startAt);
+        osc.stop(startAt + 0.75);
+      });
+      return;
+    }
 
     if (type === 'tick') {
       const osc = ctx.createOscillator();

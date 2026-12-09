@@ -1,7 +1,8 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { AdminView } from './components/AdminView.tsx';
+import { ChristmasAtmosphereProvider } from './components/ChristmasAtmosphere.tsx';
 import { DrawView } from './components/DrawView.tsx';
-import { MIDNIGHT_NOEL_THEME, SnowfallBackdrop } from './components/NoelDecorations.tsx';
+import { AdminSnowfallBackdrop } from './components/NoelDecorations.tsx';
 import { RevealView } from './components/RevealView.tsx';
 import type { PublicEventStatusResponse } from './shared/types.ts';
 
@@ -78,45 +79,47 @@ export default function App() {
         ? 'ADMIN'
         : 'DRAW';
 
+  const isLightAdminConsole = activeRoute === 'ADMIN' && Boolean(adminToken);
+
   return (
-    <div
-      className={`min-h-dvh overflow-x-hidden flex flex-col relative ${
-        activeRoute === 'ADMIN'
-          ? 'bg-[#FDF6EE] text-[#1C1917]'
-          : `${MIDNIGHT_NOEL_THEME.pageBg} text-white`
-      }`}
-    >
-      {/* Christmas Night Starry Sky & Dual-Speed Snowfall */}
-      {activeRoute !== 'ADMIN' && <SnowfallBackdrop />}
+    <ChristmasAtmosphereProvider active={!isLightAdminConsole}>
+      <div
+        className={`min-h-dvh overflow-x-hidden flex flex-col relative ${
+          isLightAdminConsole ? 'bg-[#FDF6EE] text-[#1C1917]' : 'text-white'
+        }`}
+      >
+        {/* Daylight frost backdrop strictly for logged-in light Admin console */}
+        {isLightAdminConsole && <AdminSnowfallBackdrop />}
 
-      {/* Completely Isolated Screens (NO shared tab bar across Draw / Reveal / Admin) */}
-      <main className="flex-1 relative z-10 flex flex-col">
-        {activeRoute === 'DRAW' && (
-          <DrawView
-            eventStatus={eventStatus}
-            serverNowMs={serverNowMs}
-            initialCode={queryCode}
-            onRefreshStatus={fetchPublicStatus}
-          />
-        )}
+        {/* Layer 4 (z-5): Content Cards cleanly between Layer 3 snow (z-2) and Layer 5 fg snow (z-6) */}
+        <main className="flex-1 relative z-[5] flex flex-col">
+          {activeRoute === 'DRAW' && (
+            <DrawView
+              eventStatus={eventStatus}
+              serverNowMs={serverNowMs}
+              initialCode={queryCode}
+              onRefreshStatus={fetchPublicStatus}
+            />
+          )}
 
-        {activeRoute === 'REVEAL' && (
-          <RevealView
-            serverNowMs={serverNowMs}
-            onSyncServerTime={syncServerTime}
-          />
-        )}
+          {activeRoute === 'REVEAL' && (
+            <RevealView
+              serverNowMs={serverNowMs}
+              onSyncServerTime={syncServerTime}
+            />
+          )}
 
-        {activeRoute === 'ADMIN' && (
-          <AdminView
-            adminToken={adminToken}
-            onSetAdminToken={setAdminToken}
-            serverNowMs={serverNowMs}
-            onSyncServerTime={syncServerTime}
-            onNavigate={navigate}
-          />
-        )}
-      </main>
-    </div>
+          {activeRoute === 'ADMIN' && (
+            <AdminView
+              adminToken={adminToken}
+              onSetAdminToken={setAdminToken}
+              serverNowMs={serverNowMs}
+              onSyncServerTime={syncServerTime}
+              onNavigate={navigate}
+            />
+          )}
+        </main>
+      </div>
+    </ChristmasAtmosphereProvider>
   );
 }

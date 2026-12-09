@@ -366,6 +366,110 @@ function findParticipantByIdentity(
   return undefined;
 }
 
+const FESTIVE_ALIAS_NOUNS = [
+  'Ông Già Noel',
+  'Tuần Lộc',
+  'Người Tuyết',
+  'Yêu Tinh',
+  'Chim Cánh Cụt',
+  'Gấu Bắc Cực',
+  'Cú Tuyết',
+  'Sóc Nhỏ',
+  'Thiên Thần',
+  'Hộp Quà',
+  'Chuông Vàng',
+  'Sao Băng',
+  'Bánh Gừng',
+  'Kẹo Gậy',
+  'Cây Thông',
+  'Bông Tuyết',
+  'Ánh Nến',
+  'Cổ Xe Tuyết',
+  ' Tất Đỏ',
+  'Vòng Nguyệt Quế',
+];
+
+const FESTIVE_ALIAS_ADJECTIVES = [
+  'Bí Ẩn',
+  'Mũi Đỏ',
+  'Ấm Áp',
+  'Vui Vẻ',
+  'Lấp Lánh',
+  'Ngọt Ngào',
+  'May Mắn',
+  'Tốt Bụng',
+  'Đáng Yêu',
+  'Rực Rỡ',
+  'Thông Thái',
+  'Nhanh Nhẹn',
+  'Khăn Len',
+  'Bạc Hà',
+  'Mật Ong',
+  'Đêm Đông',
+  'Phương Bắc',
+  'Diệu Kỳ',
+  'Hạnh Phúc',
+  'An Lành',
+];
+
+const FULL_FESTIVE_ALIAS_POOL: string[] = (() => {
+  const pool: string[] = [];
+  // Interleave combinations so consecutive items have different nouns AND different adjectives
+  const nLen = FESTIVE_ALIAS_NOUNS.length;
+  const aLen = FESTIVE_ALIAS_ADJECTIVES.length;
+  for (let offset = 0; offset < aLen; offset++) {
+    for (let i = 0; i < nLen; i++) {
+      const noun = FESTIVE_ALIAS_NOUNS[i].trim();
+      const adj = FESTIVE_ALIAS_ADJECTIVES[(i * 3 + offset) % aLen].trim();
+      const candidate = `${noun} ${adj}`;
+      if (!pool.includes(candidate)) {
+        pool.push(candidate);
+      }
+    }
+  }
+  return pool;
+})();
+
+function getUniqueAliasSuggestionsForParticipant(
+  target: ParticipantRecord,
+  participants: ParticipantRecord[],
+  count = 4
+): string[] {
+  const takenSet = new Set(
+    participants
+      .filter((p) => p.id !== target.id && p.alias && p.alias.trim().length > 0)
+      .map((p) => normalizeNameForMatch(p.alias!))
+  );
+
+  // Also reserve the primary 4-slot block of every OTHER participant so no two people see the same suggestions
+  const reservedByOthers = new Set<string>();
+  const poolSize = FULL_FESTIVE_ALIAS_POOL.length;
+
+  for (const p of participants) {
+    if (p.id === target.id) continue;
+    const baseIdx = (p.orderIndex * count) % poolSize;
+    for (let k = 0; k < count; k++) {
+      const alias = FULL_FESTIVE_ALIAS_POOL[(baseIdx + k) % poolSize];
+      reservedByOthers.add(normalizeNameForMatch(alias));
+    }
+  }
+
+  const suggestions: string[] = [];
+  const startIdx = (target.orderIndex * count) % poolSize;
+
+  for (let step = 0; step < poolSize && suggestions.length < count; step++) {
+    const candidate = FULL_FESTIVE_ALIAS_POOL[(startIdx + step) % poolSize];
+    const norm = normalizeNameForMatch(candidate);
+    if (!takenSet.has(norm) && (!reservedByOthers.has(norm) || step >= count)) {
+      if (!suggestions.includes(candidate)) {
+        suggestions.push(candidate);
+      }
+    }
+  }
+
+  return suggestions;
+}
+
 async function startServer() {
   const app = express();
   app.use(express.json({ limit: '1mb' }));
@@ -399,9 +503,59 @@ async function startServer() {
   });
 
   // ============================================================================
-  // 2. PARTICIPANT DRAW ENDPOINTS (Rate-Limited + Atomic Server Transaction)
+  // 2. PARTICIPANT DRAW ENDPOINTS (Rate-Limited + Atomic Server Transaction + Device Lock)
   // Supports 1 Shared Link (Họ và tên + Mã nhân viên) as well as backup code
   // ============================================================================
+  app.post('/api/draw/device-session', async (req: Request, res: Response) => {
+    const rawDeviceToken =
+      typeof req.body?.deviceToken === 'string' ? req.body.deviceToken.trim().slice(0, 128) : '';
+    if (!rawDeviceToken) {
+      res.json({ locked: false });
+      return;
+    }
+
+    await withStoreLock(() => {
+      const nowMs = Date.now();
+      const status = computeEventStatus(store, nowMs);
+      if (status === 'SETUP') {
+        res.json({ locked: false });
+        return;
+      }
+
+      const participant = store.participants.find(
+        (p) => p.drawn && p.drawnAt && p.lockedDeviceToken === rawDeviceToken
+      );
+      if (!participant) {
+        res.json({ locked: false });
+        return;
+      }
+
+      const receiver = store.participants.find((p) => p.id === participant.receiverId);
+      if (!receiver) {
+        res.json({ locked: false });
+        return;
+      }
+
+      const payload: DrawExecuteResponse = {
+        serverTime: nowMs,
+        status,
+        giverName: participant.name,
+        giverEmployeeId: participant.employeeId,
+        giverAlias: participant.alias || null,
+        receiverName: receiver.name,
+        giftNumber: participant.giftNumber,
+        giftNumberFormatted: formatGiftNumber(participant.giftNumber, store.participants.length),
+        drawnAt: participant.drawnAt || new Date(nowMs).toISOString(),
+        isFirstDraw: false,
+        budget: store.config.budget,
+        handoverInfo: store.config.handoverInfo,
+        notes: store.config.notes,
+      };
+
+      res.json({ locked: true, result: payload });
+    });
+  });
+
   app.post('/api/draw/verify', async (req: Request, res: Response) => {
     const ip = getClientIp(req);
     const nowMs = Date.now();
@@ -420,6 +574,8 @@ async function startServer() {
       typeof req.body?.employeeId === 'string' &&
       req.body.employeeId.trim().length > 0;
     const hasCode = typeof req.body?.code === 'string' && req.body.code.trim().length > 0;
+    const rawDeviceToken =
+      typeof req.body?.deviceToken === 'string' ? req.body.deviceToken.trim().slice(0, 128) : '';
 
     if (!hasNameAndEmp && !hasCode) {
       res.status(400).json({
@@ -444,13 +600,48 @@ async function startServer() {
         return;
       }
 
+      const rawCode = typeof req.body?.code === 'string' ? normalizeEmpIdToken(req.body.code) : '';
+      const usedPersonalBackupCode = Boolean(rawCode && participant.code.toUpperCase() === rawCode);
+
+      // 1-Device-1-Participant protection: A device that already drew cannot look up someone else
+      if (rawDeviceToken && !usedPersonalBackupCode) {
+        const boundOnThisDevice = store.participants.find(
+          (p) => p.drawn && p.lockedDeviceToken === rawDeviceToken
+        );
+        if (boundOnThisDevice && boundOnThisDevice.id !== participant.id) {
+          res.status(403).json({
+            error: 'Thiết bị này đã hoàn tất bốc thăm và đã khóa kết quả, không thể đăng nhập thông tin của người khác.',
+          });
+          return;
+        }
+      }
+
+      // 1-Participant-1-Device protection: Once drawn, other devices cannot enter their Name + Employee ID to peek
+      if (
+        participant.drawn &&
+        participant.lockedDeviceToken &&
+        participant.lockedDeviceToken !== rawDeviceToken &&
+        !usedPersonalBackupCode
+      ) {
+        res.status(403).json({
+          error: 'Lượt bốc của nhân viên này đã hoàn tất và được khóa bảo mật trên thiết bị đã đăng ký.',
+        });
+        return;
+      }
+
       const canDrawNow = status === 'DRAWING' || participant.drawn;
+      const aliasSuggestions = getUniqueAliasSuggestionsForParticipant(
+        participant,
+        store.participants,
+        4
+      );
       const response: DrawVerifyResponse = {
         serverTime: nowMs,
         status,
         participantName: participant.name,
         employeeId: participant.employeeId,
         alias: participant.alias || null,
+        aliasSuggestions,
         alreadyDrawn: participant.drawn,
         drawnAt: participant.drawnAt,
         canDrawNow,
@@ -474,6 +665,8 @@ async function startServer() {
     const rawAlias = typeof req.body?.alias === 'string'
       ? req.body.alias.replace(/\s+/g, ' ').trim().slice(0, 40)
       : '';
+    const rawDeviceToken =
+      typeof req.body?.deviceToken === 'string' ? req.body.deviceToken.trim().slice(0, 128) : '';
 
     // ATOMIC SERVER TRANSACTION (Serialized via withStoreLock)
     await withStoreLock(() => {
@@ -489,16 +682,59 @@ async function startServer() {
         return;
       }
 
+      const rawCode = typeof req.body?.code === 'string' ? normalizeEmpIdToken(req.body.code) : '';
+      const usedPersonalBackupCode = Boolean(rawCode && participant.code.toUpperCase() === rawCode);
+
+      if (rawDeviceToken && !usedPersonalBackupCode) {
+        const boundOnThisDevice = store.participants.find(
+          (p) => p.drawn && p.lockedDeviceToken === rawDeviceToken
+        );
+        if (boundOnThisDevice && boundOnThisDevice.id !== participant.id) {
+          res.status(403).json({
+            error: 'Thiết bị này đã hoàn tất bốc thăm và đã khóa kết quả, không thể bốc cho người khác.',
+          });
+          return;
+        }
+      }
+
+      if (
+        participant.drawn &&
+        participant.lockedDeviceToken &&
+        participant.lockedDeviceToken !== rawDeviceToken &&
+        !usedPersonalBackupCode
+      ) {
+        res.status(403).json({
+          error: 'Lượt bốc của nhân viên này đã hoàn tất và được khóa bảo mật trên thiết bị đã đăng ký.',
+        });
+        return;
+      }
+
+      if (rawAlias) {
+        const normWantedAlias = normalizeNameForMatch(rawAlias);
+        const duplicateAliasOwner = store.participants.find(
+          (p) => p.id !== participant.id && p.alias && normalizeNameForMatch(p.alias) === normWantedAlias
+        );
+        if (duplicateAliasOwner) {
+          res.status(400).json({
+            error: `Biệt danh "${rawAlias}" đã được một người khác chọn trước đó. Vui lòng chọn hoặc đặt một biệt danh khác nhé!`,
+          });
+          return;
+        }
+      }
+
       const receiver = store.participants.find((p) => p.id === participant.receiverId);
       if (!receiver) {
         res.status(500).json({ error: 'Lỗi dữ liệu ghép cặp trên hệ thống.' });
         return;
       }
 
-      // Case A: Already drawn previously -> NEVER redraw; return identical stored result across any device/browser
+      // Case A: Already drawn previously -> NEVER redraw; return identical stored result
       if (participant.drawn && participant.drawnAt) {
         if (rawAlias) {
           participant.alias = rawAlias;
+        }
+        if (rawDeviceToken && (!participant.lockedDeviceToken || usedPersonalBackupCode)) {
+          participant.lockedDeviceToken = rawDeviceToken;
         }
         appendAuditLog(
           'DRAW_REPEAT_VIEW',
@@ -541,7 +777,7 @@ async function startServer() {
         return;
       }
 
-      // Mark as drawn atomically
+      // Mark as drawn atomically and lock to this deviceToken
       const isoNow = new Date(txNowMs).toISOString();
       const ua = typeof req.headers['user-agent'] === 'string' ? req.headers['user-agent'].slice(0, 250) : 'Unknown Device';
 
@@ -550,6 +786,9 @@ async function startServer() {
       participant.userAgent = ua;
       if (rawAlias) {
         participant.alias = rawAlias;
+      }
+      if (rawDeviceToken) {
+        participant.lockedDeviceToken = rawDeviceToken;
       }
 
       const drawnCount = store.participants.filter((p) => p.drawn).length;
@@ -726,6 +965,8 @@ async function startServer() {
     const nowMs = Date.now();
     const status = computeEventStatus(store, nowMs);
     const sorted = [...store.participants].sort((a, b) => a.orderIndex - b.orderIndex);
+    const total = sorted.length;
+    const byId = new Map(sorted.map((p) => [p.id, p]));
     const drawnCount = sorted.filter((p) => p.drawn).length;
 
     const payload: AdminOverviewResponse & { draftNames: string[] } = {
@@ -733,20 +974,27 @@ async function startServer() {
       status,
       config: store.config,
       draftNames: store.draftNames,
-      totalParticipants: sorted.length,
+      totalParticipants: total,
       drawnCount,
-      pendingCount: sorted.length - drawnCount,
+      pendingCount: total - drawnCount,
       deadlinePassedWithPending: isDeadlinePassedWithPending(store, nowMs),
-      // Intentionally excludes receiverId, receiverName, and giftNumber!
-      participants: sorted.map((p) => ({
-        id: p.id,
-        orderIndex: p.orderIndex,
-        name: p.name,
-        employeeId: p.employeeId,
-        code: p.code,
-        drawn: p.drawn,
-        drawnAt: p.drawnAt,
-      })),
+      participants: sorted.map((p) => {
+        const receiver = byId.get(p.receiverId);
+        return {
+          id: p.id,
+          orderIndex: p.orderIndex,
+          name: p.name,
+          employeeId: p.employeeId,
+          code: p.code,
+          drawn: p.drawn,
+          drawnAt: p.drawnAt,
+          alias: p.alias || null,
+          receiverName: receiver ? receiver.name : 'Không xác định',
+          receiverEmployeeId: receiver ? receiver.employeeId : '',
+          giftNumber: p.giftNumber,
+          giftNumberFormatted: formatGiftNumber(p.giftNumber, total),
+        };
+      }),
       auditLogs: store.auditLogs,
     };
 
@@ -774,6 +1022,26 @@ async function startServer() {
       const handoverInfo = typeof req.body?.handoverInfo === 'string' ? req.body.handoverInfo.trim() : '';
       const notes = typeof req.body?.notes === 'string' ? req.body.notes.trim() : '';
       const demoMode = Boolean(req.body?.demoMode);
+
+      const openMs = Date.parse(openAt);
+      const deadlineMs = Date.parse(deadlineAt);
+      const revealMs = Date.parse(revealAt);
+      if (Number.isNaN(openMs) || Number.isNaN(deadlineMs) || Number.isNaN(revealMs)) {
+        res.status(400).json({ error: 'Thời gian lịch trình không hợp lệ.' });
+        return;
+      }
+      if (revealMs <= Date.now()) {
+        res.status(400).json({
+          error: 'Thời điểm công bố kết quả phải nằm trong tương lai (sau thời điểm hiện tại), nếu không hệ thống sẽ đóng lượt bốc ngay.',
+        });
+        return;
+      }
+      if (revealMs <= openMs || revealMs < deadlineMs) {
+        res.status(400).json({
+          error: 'Thời điểm công bố kết quả phải sau thời điểm mở và không sớm hơn hạn chót bốc thăm.',
+        });
+        return;
+      }
 
       try {
         const pairings = generateSecretSantaPairings(rawNames);
@@ -814,10 +1082,37 @@ async function startServer() {
   app.post('/api/admin/update-schedule', requireAdminAuth, async (req: Request, res: Response) => {
     await withStoreLock(() => {
       const { openAt, deadlineAt, revealAt, budget, handoverInfo, notes, title } = req.body || {};
+
+      const nextOpenAt = openAt !== undefined ? openAt : store.config.openAt;
+      const nextDeadlineAt = deadlineAt !== undefined ? deadlineAt : store.config.deadlineAt;
+      let nextRevealAt = revealAt !== undefined ? revealAt : store.config.revealAt;
+
+      const openMs = nextOpenAt ? Date.parse(nextOpenAt) : null;
+      const deadlineMs = nextDeadlineAt ? Date.parse(nextDeadlineAt) : null;
+      let revealMs = nextRevealAt ? Date.parse(nextRevealAt) : null;
+
+      // If caller only extended deadlineAt without sending revealAt, auto-shift revealAt so it stays >= deadlineAt
+      if (revealAt === undefined && deadlineMs !== null && !Number.isNaN(deadlineMs) && (revealMs === null || revealMs < deadlineMs)) {
+        revealMs = deadlineMs + 15 * 60 * 1000;
+        nextRevealAt = new Date(revealMs).toISOString();
+      }
+
+      if (
+        revealMs !== null &&
+        !Number.isNaN(revealMs) &&
+        ((openMs !== null && !Number.isNaN(openMs) && revealMs <= openMs) ||
+          (deadlineMs !== null && !Number.isNaN(deadlineMs) && revealMs < deadlineMs))
+      ) {
+        res.status(400).json({
+          error: 'Thời điểm công bố kết quả phải sau thời điểm mở và không sớm hơn hạn chót bốc thăm.',
+        });
+        return;
+      }
+
       if (typeof title === 'string' && title.trim()) store.config.title = title.trim();
-      if (openAt !== undefined) store.config.openAt = openAt;
-      if (deadlineAt !== undefined) store.config.deadlineAt = deadlineAt;
-      if (revealAt !== undefined) store.config.revealAt = revealAt;
+      if (openAt !== undefined) store.config.openAt = nextOpenAt;
+      if (deadlineAt !== undefined) store.config.deadlineAt = nextDeadlineAt;
+      if (nextRevealAt !== undefined) store.config.revealAt = nextRevealAt;
       if (typeof budget === 'string') store.config.budget = budget.trim();
       if (typeof handoverInfo === 'string') store.config.handoverInfo = handoverInfo.trim();
       if (typeof notes === 'string') store.config.notes = notes.trim();
@@ -895,11 +1190,12 @@ async function startServer() {
       const existingCodes = new Set(store.participants.map((p) => p.code));
       const newCode = generateUniqueCode(existingCodes);
       target.code = newCode;
+      target.lockedDeviceToken = null;
 
       appendAuditLog(
         'REGENERATE_CODE',
         'ADMIN',
-        `Cấp lại mã mới cho "${target.name}" (mã cũ ${oldCodeMasked} đã bị vô hiệu hoá, giữ nguyên kết quả ghép cặp).`
+        `Cấp lại mã mới cho "${target.name}" (mã cũ ${oldCodeMasked} đã bị vô hiệu hoá, mở khoá thiết bị cũ và giữ nguyên kết quả ghép cặp).`
       );
       saveStoreToDisk(store);
       res.json({ ok: true, newCode, participantName: target.name });
@@ -950,6 +1246,53 @@ async function startServer() {
       );
       saveStoreToDisk(store);
       res.json({ ok: true });
+    });
+  });
+
+  // Reshuffle pairings & gift numbers while keeping current participant list and schedule
+  app.post('/api/admin/reshuffle', requireAdminAuth, async (_req: Request, res: Response) => {
+    await withStoreLock(() => {
+      if (!store.config.locked || store.participants.length < 3) {
+        res.status(400).json({
+          error: 'Chưa có danh sách đã khoá (tối thiểu 3 người) để xáo trộn lại.',
+        });
+        return;
+      }
+
+      const previousDrawnCount = store.participants.filter((p) => p.drawn).length;
+      if (previousDrawnCount > 0) {
+        res.status(403).json({
+          error: `Đã có ${previousDrawnCount} người thực hiện bốc thăm nên không được phép xáo trộn lại nội dung.`,
+        });
+        return;
+      }
+
+      const preservedLines = [...store.participants]
+        .sort((a, b) => a.orderIndex - b.orderIndex)
+        .map((p) => `${p.name} - ${p.employeeId}`);
+
+      try {
+        const freshPairings = generateSecretSantaPairings(preservedLines);
+        store.draftNames = [...preservedLines];
+        store.participants = freshPairings;
+        store.config.locked = true;
+
+        appendAuditLog(
+          'RESHUFFLE_PAIRINGS',
+          'ADMIN',
+          `Admin đã xáo trộn ngẫu nhiên lại vòng ghép cặp & số quà mới cho ${freshPairings.length} người tham gia trước khi có lượt bốc nào.`
+        );
+        saveStoreToDisk(store);
+        res.json({
+          ok: true,
+          count: freshPairings.length,
+          previousDrawnCount: 0,
+        });
+      } catch (err) {
+        res.status(400).json({
+          error: err instanceof Error ? err.message : 'Không thể xáo trộn lại danh sách.',
+        });
+      }
     });
   });
 

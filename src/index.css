@@ -90,6 +90,29 @@
   }
 }
 
+@keyframes snowfall-drift {
+  0% {
+    transform: translate3d(-16px, -10vh, 0) rotate(0deg) scale(0.9);
+    opacity: 0;
+  }
+  12% {
+    opacity: 0.85;
+  }
+  35% {
+    transform: translate3d(26px, 30vh, 0) rotate(110deg) scale(1.06);
+  }
+  70% {
+    transform: translate3d(-18px, 68vh, 0) rotate(240deg) scale(0.96);
+  }
+  88% {
+    opacity: 0.75;
+  }
+  100% {
+    transform: translate3d(32px, 108vh, 0) rotate(360deg) scale(1);
+    opacity: 0;
+  }
+}
+
 @keyframes twinkle-star {
   0%, 100% {
     opacity: 0.25;
@@ -131,6 +154,13 @@
 .animate-snowfall-fast {
   animation-name: snowfall-fast;
   animation-timing-function: linear;
+  animation-iteration-count: infinite;
+  will-change: transform, opacity;
+}
+
+.animate-snowfall-drift {
+  animation-name: snowfall-drift;
+  animation-timing-function: ease-in-out;
   animation-iteration-count: infinite;
   will-change: transform, opacity;
 }
@@ -188,16 +218,336 @@
   will-change: transform, opacity;
 }
 
+@keyframes star-breathe {
+  0%, 100% {
+    opacity: 0.78;
+    transform: scale(0.95);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.07);
+  }
+}
+
+@keyframes star-rays-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes star-tip-glint {
+  0%, 72%, 100% {
+    opacity: 0;
+    transform: scale(0.3) rotate(0deg);
+  }
+  82% {
+    opacity: 1;
+    transform: scale(1.15) rotate(25deg);
+  }
+  92% {
+    opacity: 0;
+    transform: scale(0.45) rotate(50deg);
+  }
+}
+
+@keyframes bokeh-float {
+  0%, 100% {
+    transform: translate3d(0px, 0px, 0) scale(1);
+    opacity: 0.34;
+  }
+  50% {
+    transform: translate3d(14px, -22px, 0) scale(1.12);
+    opacity: 0.56;
+  }
+}
+
+@keyframes string-bulb-twinkle {
+  0%, 100% {
+    opacity: 0.42;
+    transform: scale(0.88);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.16);
+  }
+}
+
+.animate-star-breathe {
+  animation: star-breathe 3.6s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+.animate-star-rays {
+  animation: star-rays-spin 34s linear infinite;
+  will-change: transform;
+}
+
+.animate-star-glint {
+  animation: star-tip-glint 4.8s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+.animate-bokeh-float {
+  animation: bokeh-float 11s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+.animate-string-bulb {
+  animation: string-bulb-twinkle 2.6s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+.star-logo {
+  overflow: visible;
+  filter: drop-shadow(0 0 18px rgba(255, 220, 150, 0.55));
+  animation: slBreath 3.5s ease-in-out infinite;
+  transition: transform 400ms cubic-bezier(0.16, 1, 0.3, 1), filter 400ms ease;
+}
+
+.star-logo .sl-halo {
+  transform-origin: 50% 50%;
+  animation: slHalo 3.5s ease-in-out infinite;
+  transition: transform 400ms cubic-bezier(0.16, 1, 0.3, 1), opacity 400ms ease;
+}
+
+.star-logo--flare {
+  transform: scale(1.14);
+  filter: drop-shadow(0 0 34px rgba(255, 240, 195, 1)) drop-shadow(0 0 14px rgba(255, 255, 255, 0.9));
+}
+
+.star-logo--flare .sl-halo {
+  transform: scale(1.28);
+  opacity: 1;
+}
+
+@keyframes slBreath {
+  0%, 100% {
+    filter: drop-shadow(0 0 12px rgba(255, 220, 150, 0.45));
+  }
+  50% {
+    filter: drop-shadow(0 0 26px rgba(255, 225, 160, 0.85));
+  }
+}
+
+@keyframes slHalo {
+  0%, 100% {
+    transform: scale(0.9);
+    opacity: 0.7;
+  }
+  50% {
+    transform: scale(1.15);
+    opacity: 1;
+  }
+}
+
+/* Layer 1: Upper-half night sky stars & breathing warm glow behind card */
+@keyframes sky-star-twinkle {
+  0%, 100% {
+    opacity: 0.2;
+  }
+  50% {
+    opacity: 0.9;
+  }
+}
+
+.noel-sky-star {
+  animation-name: sky-star-twinkle;
+  animation-timing-function: ease-in-out;
+  animation-iteration-count: infinite;
+  will-change: opacity;
+}
+
+@keyframes card-aura-breathe {
+  0%, 100% {
+    transform: translate(-50%, -50%) scale(0.94);
+    opacity: 0.78;
+  }
+  50% {
+    transform: translate(-50%, -50%) scale(1.06);
+    opacity: 1;
+  }
+}
+
+.noel-card-aura {
+  transform: translate(-50%, -50%);
+  animation: card-aura-breathe 6s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+/* Layer 2: Slow-drifting Christmas bokeh orbs (transform & opacity only) */
+@keyframes noel-bokeh-drift-a {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) scale(1);
+    opacity: var(--bo, 0.24);
+  }
+  33% {
+    transform: translate3d(22px, -28px, 0) scale(1.08);
+    opacity: calc(var(--bo, 0.24) * 1.15);
+  }
+  66% {
+    transform: translate3d(-18px, 16px, 0) scale(0.95);
+    opacity: calc(var(--bo, 0.24) * 0.85);
+  }
+}
+
+@keyframes noel-bokeh-drift-b {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) scale(1);
+    opacity: var(--bo, 0.22);
+  }
+  35% {
+    transform: translate3d(-26px, -20px, 0) scale(1.06);
+    opacity: calc(var(--bo, 0.22) * 1.12);
+  }
+  70% {
+    transform: translate3d(20px, 24px, 0) scale(0.94);
+    opacity: calc(var(--bo, 0.22) * 0.88);
+  }
+}
+
+@keyframes noel-bokeh-drift-c {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) scale(1);
+    opacity: var(--bo, 0.22);
+  }
+  50% {
+    transform: translate3d(18px, 26px, 0) scale(1.09);
+    opacity: calc(var(--bo, 0.22) * 1.18);
+  }
+}
+
+.noel-bokeh {
+  opacity: var(--bo, 0.24);
+  animation-timing-function: ease-in-out;
+  animation-iteration-count: infinite;
+  will-change: transform, opacity;
+}
+
+.noel-bokeh-a {
+  animation-name: noel-bokeh-drift-a;
+}
+
+.noel-bokeh-b {
+  animation-name: noel-bokeh-drift-b;
+}
+
+.noel-bokeh-c {
+  animation-name: noel-bokeh-drift-c;
+}
+
+@media (max-width: 399px) {
+  .noel-bokeh-desktop-only {
+    display: none;
+  }
+}
+
+/* Layer 4: Draped Christmas string lights on cards */
+.lights {
+  position: absolute;
+  left: 6%;
+  right: 6%;
+  top: 6px;
+  height: 26px;
+  pointer-events: none;
+}
+
+.bulb {
+  position: absolute;
+  width: 7px;
+  height: 10px;
+  border-radius: 50% 50% 45% 45%;
+  transform: translateX(-50%);
+  background: var(--c);
+  box-shadow: 0 0 6px 2px var(--c), 0 0 16px 4px color-mix(in srgb, var(--c) 45%, transparent);
+  animation: twinkle 2.2s ease-in-out infinite;
+  will-change: opacity, transform;
+}
+
+@keyframes twinkle {
+  0%, 100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.35;
+    box-shadow: 0 0 2px 1px var(--c);
+  }
+}
+
+@keyframes bulb-celebrate-flash {
+  0% {
+    opacity: 1;
+    transform: translateX(-50%) scale(1.38);
+    box-shadow: 0 0 12px 4px var(--c), 0 0 26px 8px color-mix(in srgb, var(--c) 75%, transparent);
+  }
+  45% {
+    opacity: 0.25;
+    transform: translateX(-50%) scale(0.9);
+  }
+  100% {
+    opacity: 1;
+    transform: translateX(-50%) scale(1.32);
+    box-shadow: 0 0 12px 4px var(--c), 0 0 24px 7px color-mix(in srgb, var(--c) 70%, transparent);
+  }
+}
+
+.lights--celebrate .bulb {
+  animation: bulb-celebrate-flash 0.42s ease-in-out 3 forwards !important;
+  animation-delay: 0s !important;
+}
+
+/* Banner gift boxes gentle staggered bobbing (translateY 2.5px, 3s cycle) */
+@keyframes banner-gift-bob {
+  0%, 100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-2.5px);
+  }
+}
+
+.banner-gift-bob {
+  animation: banner-gift-bob 3s ease-in-out infinite;
+  will-change: transform;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-gentle-float,
   .animate-snowfall-slow,
   .animate-snowfall-fast,
+  .animate-snowfall-drift,
   .animate-twinkle,
   .animate-bulb,
   .animate-sway,
   .animate-gold-sheen,
   .animate-spin-slow,
-  .animate-flare {
-    animation: none;
+  .animate-flare,
+  .animate-star-breathe,
+  .animate-star-rays,
+  .animate-star-glint,
+  .animate-bokeh-float,
+  .animate-string-bulb,
+  .star-logo,
+  .star-logo .sl-halo,
+  .noel-sky-star,
+  .noel-card-aura,
+  .noel-bokeh,
+  .bulb,
+  .banner-gift-bob {
+    animation: none !important;
+  }
+
+  .bulb {
+    opacity: 1;
+  }
+
+  .noel-sky-star {
+    opacity: 0.65;
+  }
+
+  .noel-card-aura {
+    opacity: 0.9;
   }
 }

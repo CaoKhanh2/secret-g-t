@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import QRCode from 'qrcode';
 import {
   AlertTriangle,
+  ArrowRight,
   CalendarClock,
   Check,
   Copy,
@@ -19,9 +20,12 @@ import {
   Search,
   Settings2,
   ShieldCheck,
+  Shuffle,
+  Sparkles,
   Trash2,
   Tv,
   Upload,
+  User,
   Users,
   X,
 } from 'lucide-react';
@@ -45,6 +49,7 @@ import {
   vnDatetimeLocalToISO,
 } from '../utils/time.ts';
 import { downloadUtf8Csv } from '../utils/soundAndCsv.ts';
+import { ChristmasFairyLights } from './NoelDecorations.tsx';
 
 interface AdminViewProps {
   adminToken: string | null;
@@ -64,7 +69,9 @@ export const AdminView: React.FC<AdminViewProps> = ({
   // Auth state
   const [authChecked, setAuthChecked] = useState(false);
   const [passwordConfigured, setPasswordConfigured] = useState(true);
+  const [loginUsername, setLoginUsername] = useState('');
   const [loginPassword, setLoginPassword] = useState('');
+  const [showLoginPassword, setShowLoginPassword] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
   const [authLoading, setAuthLoading] = useState(false);
 
@@ -88,6 +95,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
   const [adminTab, setAdminTab] = useState<'OVERVIEW' | 'SETUP' | 'SECURITY' | 'DEMO_TEST'>('OVERVIEW');
   const [participantFilter, setParticipantFilter] = useState<'ALL' | 'DRAWN' | 'PENDING'>('ALL');
   const [searchQuery, setSearchQuery] = useState('');
+  const [showDashboardPairings, setShowDashboardPairings] = useState(true);
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
   // Modals: QR Code, Double-Confirm Reset, Force-Close Warning, Re-Auth for Full Pairings
@@ -100,6 +108,8 @@ export const AdminView: React.FC<AdminViewProps> = ({
 
   const [resetStep, setResetStep] = useState<0 | 1 | 2>(0);
   const [showForceCloseModal, setShowForceCloseModal] = useState(false);
+  const [showReshuffleModal, setShowReshuffleModal] = useState(false);
+  const [reshuffling, setReshuffling] = useState(false);
 
   // Re-authentication state for viewing / exporting full pairings
   const [reAuthModal, setReAuthModal] = useState<'VIEW' | 'EXPORT_CSV' | null>(null);
@@ -186,10 +196,15 @@ export const AdminView: React.FC<AdminViewProps> = ({
   // --- Auth Handlers ---
   const handleClaimOrLogin = async (e: React.FormEvent, customPass?: string) => {
     e.preventDefault();
+    const user = loginUsername.trim();
     const pwd = (customPass ?? loginPassword).trim();
     setAuthError(null);
+    if (!user) {
+      setAuthError('Vui lòng nhập tên đăng nhập.');
+      return;
+    }
     if (!pwd) {
-      setAuthError('Vui lòng nhập mật khẩu Admin.');
+      setAuthError('Vui lòng nhập mật khẩu.');
       return;
     }
 
@@ -199,7 +214,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
       const res = await fetch(endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ password: pwd }),
+        body: JSON.stringify({ username: user, password: pwd }),
       });
       const data = await res.json();
       if (!res.ok) {
@@ -281,6 +296,32 @@ export const AdminView: React.FC<AdminViewProps> = ({
       return;
     }
 
+    const openIso = vnDatetimeLocalToISO(openAtLocal);
+    const deadlineIso = vnDatetimeLocalToISO(deadlineAtLocal);
+    const revealIso = vnDatetimeLocalToISO(revealAtLocal);
+    const openMs = openIso ? Date.parse(openIso) : NaN;
+    const deadlineMs = deadlineIso ? Date.parse(deadlineIso) : NaN;
+    const revealMs = revealIso ? Date.parse(revealIso) : NaN;
+
+    if (Number.isNaN(openMs) || Number.isNaN(deadlineMs) || Number.isNaN(revealMs)) {
+      setActionMessage({ type: 'error', text: 'Vui lòng nhập đầy đủ thời gian hợp lệ.' });
+      return;
+    }
+    if (revealMs <= serverNowMs) {
+      setActionMessage({
+        type: 'error',
+        text: 'Thời điểm công bố kết quả phải ở tương lai (sau thời điểm hiện tại), nếu không hệ thống sẽ công bố ngay và khoá lượt bốc.',
+      });
+      return;
+    }
+    if (revealMs <= openMs || revealMs < deadlineMs) {
+      setActionMessage({
+        type: 'error',
+        text: 'Thời điểm công bố kết quả phải sau thời điểm mở và không sớm hơn hạn chót bốc thăm.',
+      });
+      return;
+    }
+
     const res = await fetch('/api/admin/lock-and-create', {
       method: 'POST',
       headers: {
@@ -290,9 +331,9 @@ export const AdminView: React.FC<AdminViewProps> = ({
       body: JSON.stringify({
         names: rawLines,
         title: titleInput,
-        openAt: vnDatetimeLocalToISO(openAtLocal),
-        deadlineAt: vnDatetimeLocalToISO(deadlineAtLocal),
-        revealAt: vnDatetimeLocalToISO(revealAtLocal),
+        openAt: openIso,
+        deadlineAt: deadlineIso,
+        revealAt: revealIso,
         budget: budgetInput,
         handoverInfo: handoverInput,
         notes: notesInput,
@@ -321,6 +362,25 @@ export const AdminView: React.FC<AdminViewProps> = ({
     if (!adminToken) return;
     setActionMessage(null);
 
+    const openIso = vnDatetimeLocalToISO(openAtLocal);
+    const deadlineIso = vnDatetimeLocalToISO(deadlineAtLocal);
+    const revealIso = vnDatetimeLocalToISO(revealAtLocal);
+    const openMs = openIso ? Date.parse(openIso) : NaN;
+    const deadlineMs = deadlineIso ? Date.parse(deadlineIso) : NaN;
+    const revealMs = revealIso ? Date.parse(revealIso) : NaN;
+
+    if (Number.isNaN(openMs) || Number.isNaN(deadlineMs) || Number.isNaN(revealMs)) {
+      setActionMessage({ type: 'error', text: 'Thời gian lịch trình không hợp lệ.' });
+      return;
+    }
+    if (revealMs <= openMs || revealMs < deadlineMs) {
+      setActionMessage({
+        type: 'error',
+        text: 'Thời điểm công bố kết quả phải sau thời điểm mở và không sớm hơn hạn chót bốc thăm.',
+      });
+      return;
+    }
+
     const res = await fetch('/api/admin/update-schedule', {
       method: 'POST',
       headers: {
@@ -329,21 +389,27 @@ export const AdminView: React.FC<AdminViewProps> = ({
       },
       body: JSON.stringify({
         title: titleInput,
-        openAt: vnDatetimeLocalToISO(openAtLocal),
-        deadlineAt: vnDatetimeLocalToISO(deadlineAtLocal),
-        revealAt: vnDatetimeLocalToISO(revealAtLocal),
+        openAt: openIso,
+        deadlineAt: deadlineIso,
+        revealAt: revealIso,
         budget: budgetInput,
         handoverInfo: handoverInput,
         notes: notesInput,
       }),
     });
 
+    const data = await res.json().catch(() => ({}));
     if (res.ok) {
       setActionMessage({
         type: 'success',
         text: 'Đã lưu cập nhật thời gian & thông tin sự kiện.',
       });
       await fetchOverview();
+    } else {
+      setActionMessage({
+        type: 'error',
+        text: data.error || 'Không thể lưu cập nhật lịch trình.',
+      });
     }
   };
 
@@ -352,7 +418,14 @@ export const AdminView: React.FC<AdminViewProps> = ({
     const baseMs = overview.config.deadlineAt
       ? Math.max(Date.parse(overview.config.deadlineAt), serverNowMs)
       : serverNowMs;
-    const newDeadlineIso = new Date(baseMs + minutesToAdd * 60 * 1000).toISOString();
+    const newDeadlineMs = baseMs + minutesToAdd * 60 * 1000;
+    const newDeadlineIso = new Date(newDeadlineMs).toISOString();
+
+    const currentRevealMs = overview.config.revealAt ? Date.parse(overview.config.revealAt) : null;
+    const bumpedRevealIso =
+      currentRevealMs === null || Number.isNaN(currentRevealMs) || currentRevealMs < newDeadlineMs
+        ? new Date(newDeadlineMs + 15 * 60 * 1000).toISOString()
+        : undefined;
 
     const res = await fetch('/api/admin/update-schedule', {
       method: 'POST',
@@ -362,11 +435,15 @@ export const AdminView: React.FC<AdminViewProps> = ({
       },
       body: JSON.stringify({
         deadlineAt: newDeadlineIso,
+        ...(bumpedRevealIso ? { revealAt: bumpedRevealIso } : {}),
       }),
     });
 
     if (res.ok) {
       setDeadlineAtLocal(isoToVNDatetimeLocal(newDeadlineIso));
+      if (bumpedRevealIso) {
+        setRevealAtLocal(isoToVNDatetimeLocal(bumpedRevealIso));
+      }
       setActionMessage({
         type: 'success',
         text: `Đã gia hạn thêm ${minutesToAdd} phút cho hạn chót bốc thăm.`,
@@ -448,6 +525,42 @@ export const AdminView: React.FC<AdminViewProps> = ({
         text: 'Đã bật chế độ CÔNG BỐ! Màn hình /reveal hiện đã có thể trình chiếu kết quả.',
       });
       await fetchOverview();
+    }
+  };
+
+  // --- Reshuffle Pairings (Only allowed before anyone draws) ---
+  const handleReshufflePairings = async () => {
+    if (!adminToken || reshuffling || (overview && overview.drawnCount > 0)) return;
+    setReshuffling(true);
+    try {
+      const res = await fetch('/api/admin/reshuffle', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${adminToken}` },
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setActionMessage({
+          type: 'error',
+          text: data.error || 'Không thể xáo trộn lại kết quả.',
+        });
+        setShowReshuffleModal(false);
+        await fetchOverview();
+        return;
+      }
+      setShowReshuffleModal(false);
+      setFullPairings(null);
+      setActionMessage({
+        type: 'success',
+        text: `Đã xáo trộn ngẫu nhiên lại vòng ghép cặp & số quà mới cho ${data.count} người tham gia.`,
+      });
+      await fetchOverview();
+    } catch {
+      setActionMessage({
+        type: 'error',
+        text: 'Lỗi kết nối khi xáo trộn lại danh sách.',
+      });
+    } finally {
+      setReshuffling(false);
     }
   };
 
@@ -669,7 +782,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
   // ============================================================================
   if (!authChecked) {
     return (
-      <div className="max-w-md mx-auto py-16 px-4 text-center text-stone-500">
+      <div className="max-w-md mx-auto py-16 px-4 text-center text-amber-100/80 text-sm">
         Đang kiểm tra trạng thái bảo mật Admin...
       </div>
     );
@@ -677,67 +790,117 @@ export const AdminView: React.FC<AdminViewProps> = ({
 
   if (!adminToken) {
     return (
-      <div className="max-w-md mx-auto py-12 px-4">
-        <div className="bg-white border border-stone-200 rounded-2xl p-6 md:p-8 shadow-xs">
-          <div className="w-12 h-12 rounded-2xl bg-rose-100 text-rose-700 flex items-center justify-center mb-4">
-            <KeyRound className="w-6 h-6" />
+      <div className="relative flex-1 flex flex-col">
+        <ChristmasFairyLights />
+
+        <div className="relative flex-1 flex items-center justify-center px-4 py-8">
+          {/* Soft Noel Crimson & Gold Ambient Glow */}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[380px] h-[380px] rounded-full opacity-35 blur-3xl bg-[radial-gradient(circle,rgba(220,38,38,0.55)_0%,rgba(212,175,55,0.28)_45%,transparent_72%)]"
+          />
+
+          <div className="relative overflow-hidden w-full max-w-sm rounded-2xl border border-[#D4AF37]/55 bg-[radial-gradient(ellipse_at_top,#881313_0%,#4C0505_62%,#260202_100%)] p-6 sm:p-7 shadow-[0_20px_50px_-12px_rgba(69,10,10,0.65)]">
+          {/* Noel Gold Inset Frame & Corner Diamonds */}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-2 rounded-xl border border-[#D4AF37]/25"
+          />
+          <span aria-hidden="true" className="pointer-events-none absolute top-1.5 left-1.5 w-1.5 h-1.5 rotate-45 bg-[#D4AF37]/80" />
+          <span aria-hidden="true" className="pointer-events-none absolute top-1.5 right-1.5 w-1.5 h-1.5 rotate-45 bg-[#D4AF37]/80" />
+          <span aria-hidden="true" className="pointer-events-none absolute bottom-1.5 left-1.5 w-1.5 h-1.5 rotate-45 bg-[#D4AF37]/80" />
+          <span aria-hidden="true" className="pointer-events-none absolute bottom-1.5 right-1.5 w-1.5 h-1.5 rotate-45 bg-[#D4AF37]/80" />
+
+          <div className="relative z-10 text-center mb-6">
+            <div className="w-11 h-11 rounded-xl bg-gradient-to-br from-[#B91C1C] to-[#7F1D1D] border border-[#FDE68A]/55 text-[#FDE68A] flex items-center justify-center mx-auto mb-3 shadow-[0_6px_18px_rgba(0,0,0,0.35)]">
+              <KeyRound className="w-5 h-5" />
+            </div>
+            <div className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-[0.18em] text-[#FDE68A]/90 mb-0.5">
+              <Sparkles className="w-3 h-3 text-[#FBBF24]" />
+              <span>Noel Secret Santa</span>
+              <Sparkles className="w-3 h-3 text-[#FBBF24]" />
+            </div>
+            <h1 className="font-festive-serif text-xl sm:text-2xl font-bold text-[#FFFBEB]">
+              Đăng nhập Quản trị
+            </h1>
+            <p className="text-xs text-[#FDE68A]/80 mt-1">
+              {passwordConfigured
+                ? 'Dành cho Ban Tổ Chức sự kiện'
+                : 'Tạo mật khẩu quản trị (tối thiểu 4 ký tự)'}
+            </p>
           </div>
 
-          <h1 className="text-2xl font-extrabold text-stone-900 mb-1">
-            {passwordConfigured ? 'Đăng nhập Quản Trị Viên' : 'Thiết lập mật khẩu Admin lần đầu'}
-          </h1>
-          <p className="text-xs text-stone-600 mb-6 leading-relaxed">
-            {passwordConfigured
-              ? 'Nhập mật khẩu Ban Tổ Chức để quản lý danh sách Họ tên + Mã nhân viên, gửi link chung cho nhóm, theo dõi tiến độ và điều khiển trình chiếu.'
-              : 'Để bảo mật trên môi trường preview, vui lòng đặt mật khẩu Admin (tối thiểu 4 ký tự) hoặc bấm nút Dùng mật khẩu Demo nhanh bên dưới.'}
-          </p>
+          <form onSubmit={(e) => handleClaimOrLogin(e)} className="relative z-10 space-y-3.5">
+            <div>
+              <label
+                htmlFor="admin-username-input"
+                className="block text-xs font-semibold text-[#FDE68A] mb-1.5"
+              >
+                Tên đăng nhập
+              </label>
+              <div className="relative">
+                <User className="w-4 h-4 text-[#D4AF37]/85 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  id="admin-username-input"
+                  type="text"
+                  value={loginUsername}
+                  onChange={(e) => setLoginUsername(e.target.value)}
+                  placeholder="Nhập tên đăng nhập"
+                  autoComplete="username"
+                  className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-[#D4AF37]/35 hover:border-[#D4AF37]/60 bg-[#230303]/85 text-[#FFFBEB] placeholder:text-red-200/45 text-sm font-medium focus:outline-none focus:border-[#FBBF24] focus:ring-2 focus:ring-[#FBBF24]/25 transition-all"
+                />
+              </div>
+            </div>
 
-          <form onSubmit={(e) => handleClaimOrLogin(e)} className="space-y-4">
             <div>
               <label
                 htmlFor="admin-password-input"
-                className="block text-xs font-semibold text-stone-700 mb-1.5"
+                className="block text-xs font-semibold text-[#FDE68A] mb-1.5"
               >
-                {passwordConfigured ? 'Mật khẩu Admin' : 'Tạo mật khẩu Admin mới'}
+                Mật khẩu
               </label>
-              <input
-                id="admin-password-input"
-                type="password"
-                value={loginPassword}
-                onChange={(e) => setLoginPassword(e.target.value)}
-                placeholder={passwordConfigured ? 'Nhập mật khẩu...' : 'Nhập mật khẩu ít nhất 4 ký tự...'}
-                className="w-full px-4 py-3 rounded-xl border border-stone-300 bg-[#FFFBF5] text-stone-900 text-sm focus:outline-none focus:ring-2 focus:ring-rose-500"
-              />
+              <div className="relative">
+                <Lock className="w-4 h-4 text-[#D4AF37]/85 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  id="admin-password-input"
+                  type={showLoginPassword ? 'text' : 'password'}
+                  value={loginPassword}
+                  onChange={(e) => setLoginPassword(e.target.value)}
+                  placeholder="Nhập mật khẩu"
+                  autoComplete="current-password"
+                  className="w-full pl-10 pr-10 py-2.5 rounded-xl border border-[#D4AF37]/35 hover:border-[#D4AF37]/60 bg-[#230303]/85 text-[#FFFBEB] placeholder:text-red-200/45 text-sm font-medium focus:outline-none focus:border-[#FBBF24] focus:ring-2 focus:ring-[#FBBF24]/25 transition-all"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowLoginPassword((prev) => !prev)}
+                  tabIndex={-1}
+                  aria-label={showLoginPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-[#FDE68A]/70 hover:text-[#FFFBEB] cursor-pointer"
+                >
+                  {showLoginPassword ? (
+                    <EyeOff className="w-4 h-4" />
+                  ) : (
+                    <Eye className="w-4 h-4" />
+                  )}
+                </button>
+              </div>
             </div>
 
             {authError && (
-              <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-medium">
+              <div className="p-2.5 rounded-xl bg-red-950/90 border border-red-500/60 text-red-100 text-xs font-medium text-center">
                 {authError}
               </div>
             )}
 
             <button
               type="submit"
-              disabled={authLoading}
-              className="w-full py-3 px-5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold text-sm transition-colors cursor-pointer"
+              disabled={authLoading || !loginUsername.trim() || !loginPassword.trim()}
+              className="w-full mt-1 py-2.5 px-5 rounded-xl border border-[#FDE68A]/60 bg-gradient-to-r from-[#B91C1C] via-[#DC2626] to-[#B91C1C] hover:brightness-110 disabled:opacity-45 disabled:cursor-not-allowed text-[#FFFBEB] font-bold text-sm shadow-[0_8px_22px_-4px_rgba(0,0,0,0.55)] transition-all cursor-pointer"
             >
-              {authLoading
-                ? 'Đang xử lý...'
-                : passwordConfigured
-                  ? 'Đăng nhập Bảng Điều Khiển'
-                  : 'Lưu mật khẩu & Vào Bảng Điều Khiển'}
+              {authLoading ? 'Đang đăng nhập...' : 'Đăng nhập'}
             </button>
-
-            {!passwordConfigured && (
-              <button
-                type="button"
-                onClick={(e) => handleClaimOrLogin(e, 'admin123')}
-                className="w-full py-2.5 px-4 rounded-xl bg-amber-100 hover:bg-amber-200 text-amber-950 font-semibold text-xs transition-colors cursor-pointer"
-              >
-                Thiết lập nhanh với mật khẩu Demo: admin123
-              </button>
-            )}
           </form>
+        </div>
         </div>
       </div>
     );
@@ -768,11 +931,25 @@ export const AdminView: React.FC<AdminViewProps> = ({
     if (normalizedSearch) {
       const nameNorm = normalizeNameForMatch(p.name);
       const empNorm = normalizeNameForMatch(p.employeeId);
+      const receiverNorm = showDashboardPairings ? normalizeNameForMatch(p.receiverName || '') : '';
+      const receiverEmpNorm = showDashboardPairings
+        ? normalizeNameForMatch(p.receiverEmployeeId || '')
+        : '';
+      const giftNorm = showDashboardPairings
+        ? normalizeNameForMatch(`quà số ${p.giftNumberFormatted || ''}`)
+        : '';
       const matchesExactCaseInsensitive =
-        nameNorm.includes(normalizedSearch) || empNorm.includes(normalizedSearch);
+        nameNorm.includes(normalizedSearch) ||
+        empNorm.includes(normalizedSearch) ||
+        receiverNorm.includes(normalizedSearch) ||
+        receiverEmpNorm.includes(normalizedSearch) ||
+        giftNorm.includes(normalizedSearch);
       const matchesWithoutAccents =
         stripVietnameseDiacritics(nameNorm).includes(noDiacriticsSearch) ||
-        stripVietnameseDiacritics(empNorm).includes(noDiacriticsSearch);
+        stripVietnameseDiacritics(empNorm).includes(noDiacriticsSearch) ||
+        stripVietnameseDiacritics(receiverNorm).includes(noDiacriticsSearch) ||
+        stripVietnameseDiacritics(receiverEmpNorm).includes(noDiacriticsSearch) ||
+        stripVietnameseDiacritics(giftNorm).includes(noDiacriticsSearch);
       return matchesExactCaseInsensitive || matchesWithoutAccents;
     }
     return true;
@@ -923,6 +1100,29 @@ export const AdminView: React.FC<AdminViewProps> = ({
               Đóng cưỡng bức
             </button>
           </div>
+        </div>
+      )}
+
+      {status === 'REVEALED' && overview.pendingCount > 0 && !overview.config.forcedRevealed && (
+        <div className="p-4 sm:p-5 rounded-2xl bg-amber-50 border-2 border-amber-300 flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
+          <div className="flex items-start gap-3">
+            <AlertTriangle className="w-5 h-5 text-amber-700 shrink-0 mt-0.5" />
+            <div>
+              <h3 className="text-sm sm:text-base font-extrabold text-amber-950">
+                Đã qua giờ công bố kết quả trong khi vẫn còn {overview.pendingCount} người chưa bốc!
+              </h3>
+              <p className="text-xs text-amber-900 mt-0.5 leading-relaxed">
+                Khi qua Thời điểm công bố ({formatVNDateTime(overview.config.revealAt)}), người chơi sẽ không thể bốc mới. Hãy dời Thời điểm công bố sang tương lai nếu mọi người vẫn cần bốc.
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => setAdminTab('SETUP')}
+            className="px-3.5 py-2 rounded-xl bg-amber-900 hover:bg-amber-800 text-white text-xs font-bold cursor-pointer whitespace-nowrap shrink-0"
+          >
+            Sửa giờ công bố
+          </button>
         </div>
       )}
 
@@ -1120,6 +1320,21 @@ export const AdminView: React.FC<AdminViewProps> = ({
 
                   <button
                     type="button"
+                    disabled={overview.drawnCount > 0}
+                    title={
+                      overview.drawnCount > 0
+                        ? 'Đã có người bốc thăm, không được phép xáo trộn lại'
+                        : 'Xáo trộn ngẫu nhiên lại vòng ghép cặp & số quà mới'
+                    }
+                    onClick={() => setShowReshuffleModal(true)}
+                    className="px-3.5 py-2 rounded-xl bg-sky-50 hover:bg-sky-100 border border-sky-200 text-sky-800 disabled:bg-stone-100 disabled:border-stone-200 disabled:text-stone-400 disabled:cursor-not-allowed text-xs font-semibold flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                  >
+                    <Shuffle className="w-3.5 h-3.5" />
+                    <span>{overview.drawnCount > 0 ? 'Đã khoá xáo trộn' : 'Xáo trộn lại'}</span>
+                  </button>
+
+                  <button
+                    type="button"
                     onClick={() => setResetStep(1)}
                     className="px-3.5 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 text-xs font-semibold flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
                   >
@@ -1144,22 +1359,46 @@ export const AdminView: React.FC<AdminViewProps> = ({
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-stone-100 pb-4">
               <div>
                 <h2 className="text-base font-bold text-stone-900">
-                  Danh sách nhân viên & Tiến độ bốc thăm
+                  Danh sách ghép cặp (Ai tặng ai) &amp; Tiến độ bốc thăm
                 </h2>
                 <p className="text-xs text-stone-500 mt-0.5">
-                  Theo dõi trạng thái bốc của từng người theo Mã nhân viên. Tên người nhận được giữ bí mật tuyệt đối.
+                  Xem trực tiếp người tặng quà, người nhận quà, số quà và trạng thái bốc của từng nhân viên.
                 </p>
               </div>
 
               {overview.participants.length > 0 && (
-                <button
-                  type="button"
-                  onClick={handleExportCodesCsv}
-                  className="px-3.5 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer whitespace-nowrap self-start sm:self-auto"
-                >
-                  <Download className="w-3.5 h-3.5" />
-                  <span>Xuất CSV tiến độ</span>
-                </button>
+                <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+                  <button
+                    type="button"
+                    onClick={() => setShowDashboardPairings((prev) => !prev)}
+                    className={`px-3.5 py-2 rounded-xl border text-xs font-semibold flex items-center gap-1.5 cursor-pointer whitespace-nowrap transition-colors ${
+                      showDashboardPairings
+                        ? 'bg-stone-900 border-stone-900 text-white hover:bg-stone-800'
+                        : 'bg-white border-stone-300 text-stone-800 hover:bg-stone-50'
+                    }`}
+                  >
+                    {showDashboardPairings ? (
+                      <>
+                        <EyeOff className="w-3.5 h-3.5 text-amber-400" />
+                        <span>Ẩn ai tặng ai</span>
+                      </>
+                    ) : (
+                      <>
+                        <Eye className="w-3.5 h-3.5 text-rose-600" />
+                        <span>Xem ai tặng ai</span>
+                      </>
+                    )}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={handleExportCodesCsv}
+                    className="px-3.5 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    <span>Xuất CSV tiến độ</span>
+                  </button>
+                </div>
               )}
             </div>
 
@@ -1188,13 +1427,17 @@ export const AdminView: React.FC<AdminViewProps> = ({
                 ))}
               </div>
 
-              <div className="relative w-full sm:w-72">
+              <div className="relative w-full sm:w-80">
                 <Search className="w-4 h-4 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <input
                   type="text"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Tìm theo tên hoặc mã NV..."
+                  placeholder={
+                    showDashboardPairings
+                      ? 'Tìm người tặng, người nhận, mã NV hoặc số quà...'
+                      : 'Tìm theo tên hoặc mã NV...'
+                  }
                   className="w-full pl-9 pr-3 py-2 rounded-xl border border-stone-200 bg-stone-50 focus:bg-white text-xs text-stone-900 focus:outline-none focus:ring-2 focus:ring-rose-500/30"
                 />
               </div>
@@ -1221,8 +1464,14 @@ export const AdminView: React.FC<AdminViewProps> = ({
                   <thead>
                     <tr className="bg-stone-50 border-b border-stone-200 text-xs font-semibold text-stone-600">
                       <th className="py-2.5 px-3 w-12">#</th>
-                      <th className="py-2.5 px-3">Họ và tên</th>
-                      <th className="py-2.5 px-3">Mã nhân viên</th>
+                      <th className="py-2.5 px-3">Người tặng quà</th>
+                      <th className="py-2.5 px-3">Mã NV</th>
+                      {showDashboardPairings && (
+                        <>
+                          <th className="py-2.5 px-3">Tặng quà cho (Người nhận)</th>
+                          <th className="py-2.5 px-3">Số quà</th>
+                        </>
+                      )}
                       <th className="py-2.5 px-3">Trạng thái</th>
                       <th className="py-2.5 px-3 text-right">Thao tác</th>
                     </tr>
@@ -1235,12 +1484,37 @@ export const AdminView: React.FC<AdminViewProps> = ({
                           <td className="py-2.5 px-3 font-mono tabular-nums text-xs text-stone-400">
                             {p.orderIndex + 1}
                           </td>
-                          <td className="py-2.5 px-3 font-semibold text-stone-900">{p.name}</td>
+                          <td className="py-2.5 px-3">
+                            <div className="font-semibold text-stone-900">{p.name}</div>
+                            {p.alias && (
+                              <div className="text-[11px] text-stone-500">
+                                Biệt danh: {p.alias}
+                              </div>
+                            )}
+                          </td>
                           <td className="py-2.5 px-3">
                             <span className="font-mono font-bold tracking-wider text-rose-700 bg-rose-50 px-2 py-0.5 rounded-md text-xs">
                               {p.employeeId}
                             </span>
                           </td>
+                          {showDashboardPairings && (
+                            <>
+                              <td className="py-2.5 px-3">
+                                <div className="flex items-center gap-1.5">
+                                  <ArrowRight className="w-3.5 h-3.5 text-stone-400 shrink-0" />
+                                  <span className="font-bold text-rose-700">{p.receiverName}</span>
+                                  {p.receiverEmployeeId && (
+                                    <span className="text-[11px] font-mono text-stone-400">
+                                      · {p.receiverEmployeeId}
+                                    </span>
+                                  )}
+                                </div>
+                              </td>
+                              <td className="py-2.5 px-3 font-mono font-bold tabular-nums text-xs text-amber-800 whitespace-nowrap">
+                                QUÀ SỐ {p.giftNumberFormatted}
+                              </td>
+                            </>
+                          )}
                           <td className="py-2.5 px-3 text-xs">
                             {p.drawn ? (
                               <div className="flex flex-wrap items-center gap-2">
@@ -1504,6 +1778,11 @@ export const AdminView: React.FC<AdminViewProps> = ({
                   onChange={(e) => setRevealAtLocal(e.target.value)}
                   className="w-full px-3 py-2 rounded-xl border border-stone-300 bg-[#FFFBF5] text-xs font-mono tabular-nums text-stone-900"
                 />
+                {revealAtLocal && deadlineAtLocal && revealAtLocal < deadlineAtLocal && (
+                  <p className="mt-1 text-[11px] font-semibold text-rose-700">
+                    Lưu ý: Giờ công bố phải bằng hoặc sau Hạn chót bốc thăm, nếu không hệ thống sẽ tự đóng bốc thăm sớm.
+                  </p>
+                )}
               </div>
 
               <div>
@@ -2047,6 +2326,54 @@ export const AdminView: React.FC<AdminViewProps> = ({
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* ============================================================================ */}
+      {/* MODAL 5: RESHUFFLE PAIRINGS CONFIRMATION                                     */}
+      {/* ============================================================================ */}
+      {showReshuffleModal && (
+        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-md w-full p-6 space-y-4 shadow-xl">
+            <div className="flex items-center gap-3 text-sky-800">
+              <Shuffle className="w-6 h-6 shrink-0" />
+              <h3 className="text-lg font-extrabold">
+                Xáo trộn lại kết quả bốc thăm?
+              </h3>
+            </div>
+
+            <div className="text-sm text-stone-700 leading-relaxed space-y-2">
+              {overview.drawnCount > 0 ? (
+                <p className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-800 font-medium">
+                  Đã có <strong>{overview.drawnCount} người thực hiện bốc thăm</strong>. Để đảm bảo công bằng, không thể xáo trộn nội dung sau khi đã có người bốc.
+                </p>
+              ) : (
+                <p>
+                  Hệ thống sẽ giữ nguyên danh sách <strong>{overview.totalParticipants} người</strong> và lịch trình hiện tại, đồng thời tạo vòng ghép cặp &amp; số quà ngẫu nhiên mới (chỉ thực hiện được khi chưa có ai bốc thăm).
+                </p>
+              )}
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                disabled={reshuffling}
+                onClick={() => setShowReshuffleModal(false)}
+                className="px-4 py-2.5 rounded-xl border border-stone-300 text-stone-700 text-xs font-semibold cursor-pointer"
+              >
+                Huỷ
+              </button>
+              <button
+                type="button"
+                disabled={reshuffling || overview.drawnCount > 0}
+                onClick={handleReshufflePairings}
+                className="px-4 py-2.5 rounded-xl bg-sky-700 hover:bg-sky-800 disabled:bg-stone-200 disabled:text-stone-400 disabled:cursor-not-allowed text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+              >
+                <Shuffle className="w-3.5 h-3.5" />
+                <span>{reshuffling ? 'Đang xáo trộn...' : 'Xác nhận xáo trộn mới'}</span>
+              </button>
+            </div>
           </div>
         </div>
       )}
